@@ -6,18 +6,13 @@ on:
       - main
 
 env:
-  IMAGE_NAME: TO_BE_REPLACE
-  IMAGE_TAG: TO_BE_REPLACE
-  DOCKER_REGISTRY: TO_BE_REPLACE
+  IMAGE_NAME: app
+  IMAGE_TAG: latest
+  DOCKER_REGISTRY: docker.io
 
 jobs:
-
-  # ===============================
-  # JOB 1 - CI : BUILD + PUSH + SCAN
-  # ===============================
   ci:
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout source code
         uses: actions/checkout@v4
@@ -30,36 +25,44 @@ jobs:
 
       - name: Login to Docker Hub
         run: |
-          echo "TO_BE_REPLACE" | \
-          docker login -u "TO_BE_REPLACE" --password-stdin
+          echo "${{ secrets.DOCKER_PASSWORD }}" | \
+          docker login -u "${{ secrets.DOCKER_USERNAME }}" --password-stdin
 
       - name: Build Docker image
         run: |
-          docker build -t TO_BE_REPLACE/TO_BE_REPLACE:TO_BE_REPLACE .
+          docker build -t ${{ secrets.DOCKER_USERNAME }}/$IMAGE_NAME:$IMAGE_TAG .
 
       - name: Verify image
         run: |
-          docker image ls | grep TO_BE_REPLACE
+          docker image ls | grep $IMAGE_NAME
 
       - name: Push Docker image
         run: |
-          docker push TO_BE_REPLACE/TO_BE_REPLACE:TO_BE_REPLACE
+          docker push ${{ secrets.DOCKER_USERNAME }}/$IMAGE_NAME:$IMAGE_TAG
 
-  # ===============================
-  # JOB 2 - CD : DEPLOY
-  # ===============================
+      - name: Install Trivy
+        run: |
+          wget -qO - https://aquasecurity.github.io/trivy-repo/deb/public.key | sudo apt-key add -
+          echo "deb https://aquasecurity.github.io/trivy-repo/deb generic main" | sudo tee /etc/apt/sources.list.d/trivy.list
+          sudo apt-get update && sudo apt-get install -y trivy
+
+      - name: Scan image with Trivy
+        run: |
+          trivy image ${{ secrets.DOCKER_USERNAME }}/$IMAGE_NAME:$IMAGE_TAG > trivy-report.txt
+
+      - name: Upload Trivy report
+        uses: actions/upload-artifact@v4
+        with:
+          name: trivy-report
+          path: trivy-report.txt
+
   deploy:
     needs: ci
-    runs-on: runner-lab
-
+    runs-on: ubuntu-latest
     steps:
       - name: Pull latest image
         run: |
-          echo "Hello deploy"
-
-      - name: Pull latest image
-        run: |
-          docker pull TO_BE_REPLACE/TO_BE_REPLACE:TO_BE_REPLACE
+          docker pull ${{ secrets.DOCKER_USERNAME }}/app:latest
 
       - name: Stop existing container
         run: |
@@ -74,4 +77,4 @@ jobs:
           docker run -d \
             -p 80:80 \
             --name ci-app \
-            TO_BE_REPLACE/TO_BE_REPLACE:TO_BE_REPLACE
+            ${{ secrets.DOCKER_USERNAME }}/app:latest
